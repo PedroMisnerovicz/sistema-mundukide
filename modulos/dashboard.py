@@ -32,6 +32,7 @@ MAPA_CATEGORIAS_FINANCIADOR = {
     "aluguel de carro": "A Transporte",
     "assessoria contabil": "E Serviços",
     "assessoria juridica": "E Serviços",
+    "servicos externos de agroecologia": "E Serviços",
     "combustivel": "A Transporte",
     "material didatico": "F Outras despesas e H Projecto",
     "passagem aerea": "A Transporte",
