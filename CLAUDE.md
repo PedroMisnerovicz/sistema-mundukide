@@ -100,6 +100,11 @@ Atue como um Engenheiro de Software Senior especialista em Python, Pandas, SQLAl
 - **Rendimento e receita nova do projeto, mas NAO altera os tetos em EUR**, que
   seguem inegociaveis. Fica reportado em linha separada (decisao dos diretores).
 
+- **No Excel do financiador** sai so o **rendimento liquido** (rendimento - IR/IOF
+  do mesmo dia), em uma linha `INC Receita` por data. O IR/IOF nao aparece como
+  despesa separada (decisao de dez/2026). Dentro do sistema os dois continuam
+  lancados separados — a conferencia do fundo depende disso.
+
 ### 6.1 Saldo vem dos LANCAMENTOS, nao do extrato (CRITICO)
 O usuario lanca durante o mes e importa o OFX **uma vez por mes**, apenas para
 validar. Um saldo derivado do extrato ficaria parado no tempo entre importacoes.

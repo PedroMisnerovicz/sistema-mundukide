@@ -50,11 +50,10 @@ MAPA_CATEGORIAS_FINANCIADOR = {
 
 
 # De-para dos movimentos da aplicacao financeira para a coluna C_ACCOUNT.
-# Rendimento e receita nova do projeto; IR/IOF e o custo dessa receita.
+# O export leva so o rendimento LIQUIDO (rendimento - IR/IOF), como receita.
 # Aplicacao e resgate NAO entram no export — sao so o dinheiro mudando de lugar.
 MAPA_MOVIMENTO_APLICACAO_FINANCIADOR = {
     "RENDIMENTO": "INC Receita",
-    "IR_IOF": "F Outras despesas e H Projecto",
 }
 
 
@@ -961,11 +960,13 @@ def _gerar_xlsx_financiador(session, cambio, data_ini=None, data_fim=None):
             "C_COF_EURO": round(valor_eur, 6),
         })
 
-    # ── Rendimento e IR/IOF da aplicacao financeira ──
-    # Nao sao despesas de projeto (ficam em MovimentoAplicacao), mas o financiador
-    # precisa ver o rendimento como receita (INC Receita) e o IR/IOF como despesa
-    # (F Outras despesas e H Projecto). Aplicacao e resgate ficam de fora: o
-    # dinheiro so mudou de lugar entre a conta corrente e o fundo.
+    # ── Rendimento LIQUIDO da aplicacao financeira ──
+    # Nao e despesa de projeto (fica em MovimentoAplicacao), mas o financiador
+    # precisa ver o rendimento como receita (INC Receita). Por decisao do
+    # projeto (dez/2026) sai UMA linha por data com o valor liquido:
+    #     rendimento - IR/IOF do mesmo dia
+    # e o IR/IOF NAO aparece mais como despesa separada. Aplicacao e resgate
+    # ficam de fora: o dinheiro so mudou de lugar entre a conta e o fundo.
     query_mov = session.query(MovimentoAplicacao).filter(
         MovimentoAplicacao.tipo.in_(("RENDIMENTO", "IR_IOF")),
     )
@@ -977,30 +978,40 @@ def _gerar_xlsx_financiador(session, cambio, data_ini=None, data_fim=None):
         MovimentoAplicacao.data, MovimentoAplicacao.id,
     ).all()
 
-    ROTULO_MOV = {
-        "RENDIMENTO": "Rendimento de aplicação financeira",
-        "IR_IOF": "IR/IOF sobre rendimento de aplicação financeira",
-    }
+    por_data = {}
     for mov in movimentos:
-        valor_pos = float(mov.valor_brl)
-        # Rendimento entra como receita (+); IR/IOF como despesa (-).
-        valor_brl = valor_pos if mov.tipo == "RENDIMENTO" else -valor_pos
-        valor_eur = (valor_brl / cambio_f) if cambio_f else 0.0
+        grupo = por_data.setdefault(
+            mov.data, {"liquido": 0.0, "descricao": "", "id": None},
+        )
+        if mov.tipo == "RENDIMENTO":
+            grupo["liquido"] += float(mov.valor_brl)
+            grupo["descricao"] = grupo["descricao"] or (mov.descricao or "")
+            grupo["id"] = grupo["id"] or mov.id
+        else:
+            grupo["liquido"] -= float(mov.valor_brl)
 
-        rotulo = ROTULO_MOV[mov.tipo]
+    for data_mov, grupo in por_data.items():
+        valor_brl = round(grupo["liquido"], 2)
+        valor_eur = (valor_brl / cambio_f) if cambio_f else 0.0
+        # IR/IOF sem rendimento no mesmo dia: usa a descricao/id do proprio IR
+        if grupo["id"] is None:
+            primeiro = next(m for m in movimentos if m.data == data_mov)
+            grupo["id"] = primeiro.id
+            grupo["descricao"] = primeiro.descricao or ""
+
+        rotulo = "Rendimento líquido de aplicação financeira"
         descricao = (
-            f"{rotulo} - {mov.descricao}".rstrip(" -")
-            if mov.descricao else rotulo
+            f"{rotulo} - {grupo['descricao']}" if grupo["descricao"] else rotulo
         )
 
         linhas.append({
-            "C_CREATED_DATE": mov.data,
+            "C_CREATED_DATE": data_mov,
             "C_DESCRIPTION": descricao,
             "C_CONTRACT": "M349BN1-BR",
-            "C_ACCOUNT": MAPA_MOVIMENTO_APLICACAO_FINANCIADOR[mov.tipo],
+            "C_ACCOUNT": MAPA_MOVIMENTO_APLICACAO_FINANCIADOR["RENDIMENTO"],
             "C_TAGS": "",
             "C_TAGS_IDS": "",
-            "C_AMOUNT": round(valor_brl, 2),
+            "C_AMOUNT": valor_brl,
             "C_CURRENCY": "BRL",
             "C_ACTIVITY": "Programa Brasil",
             "C_RECEIPT": "",
@@ -1009,7 +1020,7 @@ def _gerar_xlsx_financiador(session, cambio, data_ini=None, data_fim=None):
             "C_FINA": "NO EXISTE",
             "C_COFINA": "NO EXISTE",
             "C_EXPENSE_STATE": "NO EXISTE",
-            "C_ID": f"APL-{mov.id}",
+            "C_ID": f"APL-{grupo['id']}",
             "C_ORGANIZATION": "Brasil Sul",
             "C_COUNTRY": "Brasil",
             "C_EUR_EQUI": round(valor_eur, 6),
