@@ -47,6 +47,7 @@ MODULOS = {
     "Fluxo de Caixa": "fluxo_caixa",
     "Dashboard": "dashboard",
     "Carimbo de Documentos": "carimbo_pdf",
+    "Anexos do Financiador": "anexos_financiador",
 }
 
 st.sidebar.title("Mundukide")
@@ -75,5 +76,7 @@ elif modulo_nome == "dashboard":
     from modulos.dashboard import render
 elif modulo_nome == "carimbo_pdf":
     from modulos.carimbo_pdf import render
+elif modulo_nome == "anexos_financiador":
+    from modulos.anexos_financiador import render
 
 render()

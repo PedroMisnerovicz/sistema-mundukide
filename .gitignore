@@ -37,3 +37,6 @@ migrar_dados.py
 
 # Claude Code
 .claude/
+
+# Comprovantes das despesas (documentos financeiros reais)
+anexos/

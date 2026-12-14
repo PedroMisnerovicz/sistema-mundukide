@@ -47,6 +47,8 @@ Atue como um Engenheiro de Software Senior especialista em Python, Pandas, SQLAl
     dashboard.py           # Dashboard gerencial + exportacao PDF
     carimbo_pdf.py         # Carimbo AVCD em documentos PDF (tela Streamlit)
     carimbo_core.py        # Logica do carimbo, sem Streamlit (usada pela tela e pelo .exe)
+    anexos_financiador.py  # Renomeia comprovantes no padrao do financiador (tela Streamlit)
+    anexos_core.py         # Logica da renomeacao, sem Streamlit
   carimbo_exe/
     carimbo_app.py         # Programa avulso (janela tkinter) para quem nao acessa o sistema
     gerar_exe.bat          # Gera CarimboMundukide.exe via PyInstaller (o .exe NAO vai pro GitHub)
@@ -231,6 +233,28 @@ Por isso:
 
 ---
 
+### 6. Anexos do Financiador (`modulos/anexos_financiador.py` + `anexos_core.py`)
+
+Renomeia os comprovantes das despesas no padrao exigido pelo financiador:
+`{Referencia} - {AAAA.MM.DD} - {descricao} {valor}.pdf`
+(ex.: `562 - 2026.12.02 - combustivel 150,00.pdf`).
+
+- Entrada: comprovantes soltos ou a pasta do mes em .zip (um arquivo por despesa,
+  com data e valor no nome) + planilha de controle do financiador (opcional).
+- Cruza cada arquivo com o lancamento de mesma **data de emissao + valor** pago no
+  periodo (depois: mesmo valor e data mais proxima; depois: so a data, para
+  lancamento avulso unico no dia).
+- O numero de **Referencia nao existe no sistema**: vem da planilha do financiador
+  (colunas `Date`, `Real`, `Referencia`, `Anexos`; so linhas da entidade FINAPOP).
+  Sem numero, o arquivo sai apenas com `AAAA.MM.DD - descricao valor.pdf`.
+- A descricao sai da categoria (minuscula, sem acento), com ajustes em
+  `DESCRICAO_POR_CATEGORIA`. Saida: .zip com os arquivos renomeados; os originais
+  nunca sao alterados.
+- No Excel do financiador a descricao das despesas de reembolso e so
+  `{categoria} // {atividade}` — sem "Reembolso FULANO" (pedido do financiador).
+
+---
+
 ## Navegacao (app.py)
 
 Sidebar com radio buttons:
@@ -243,6 +267,7 @@ Sidebar com radio buttons:
 7. Fluxo de Caixa
 8. Dashboard
 9. Carimbo de Documentos
+10. Anexos do Financiador
 
 Cada opcao carrega o `render()` do modulo correspondente.
 
