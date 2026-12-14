@@ -11,21 +11,24 @@ financiador:
   "2026-12-02 - Alimentação 33,50_carimbado.pdf") e cruzados com os
   lancamentos do sistema (data de emissao + valor).
 - A descricao sai da categoria do lancamento (minuscula, sem acento).
-- O numero de Referencia NAO existe no sistema: ele vem da planilha de
-  controle do financiador (colunas "Date", "Real", "Referencia", "Anexos").
-  Sem a planilha — ou enquanto a linha ainda nao tem numero — o arquivo sai
-  so com o nome base, sem o prefixo.
+- O numero de Referencia e sequencial e fica gravado no lancamento
+  (ItemDespesa.referencia_financiador). A numeracao ate 575 veio da planilha
+  de controle do financiador (dez/2026); dai em diante o sistema continua a
+  contagem sozinho: 576, 577, ... Um numero atribuido nunca muda.
 
 Este modulo trabalha com dicionarios simples para poder ser testado e usado
 fora do Streamlit.
 """
 
-import io
 import re
 import unicodedata
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import PurePath
+
+# Ultimo numero usado na planilha de controle do financiador (10/12/2026).
+# O sistema continua a numeracao a partir do seguinte (576).
+REFERENCIA_INICIAL = 575
 
 EXTENSOES_ANEXO = {".pdf", ".jpg", ".jpeg", ".png"}
 
@@ -100,95 +103,20 @@ def nome_base(data: date, descricao: str, valor, extensao: str = ".pdf") -> str:
     return f"{data.strftime('%Y.%m.%d')} - {descricao} {formatar_valor(valor)}{extensao}"
 
 
-# ─── Planilha do financiador ───────────────────────────────────────────────
-
-def ler_referencias(xlsx_bytes: bytes) -> list[dict]:
-    """Le a planilha de controle do financiador.
-
-    Retorna [{ref, data, valor, anexo}] das linhas que tem numero de
-    Referencia, data e valor. Procura as colunas pelo titulo, em qualquer aba.
-    Levanta ValueError se nao achar as colunas.
-    """
-    import openpyxl
-
-    wb = openpyxl.load_workbook(io.BytesIO(xlsx_bytes), data_only=True, read_only=True)
-    for ws in wb.worksheets:
-        linhas = ws.iter_rows(values_only=True)
-        try:
-            cab = [sem_acento(str(c)) if c is not None else "" for c in next(linhas)]
-        except StopIteration:
-            continue
-        if not {"date", "real", "referencia"} <= set(cab):
-            continue
-        i_data, i_valor, i_ref = cab.index("date"), cab.index("real"), cab.index("referencia")
-        i_anexo = cab.index("anexos") if "anexos" in cab else None
-        i_ent = cab.index("entidade") if "entidade" in cab else None
-
-        saida = []
-        for lin in linhas:
-            if lin is None or len(lin) <= max(i_data, i_valor, i_ref):
-                continue
-            ref, dt, valor = lin[i_ref], lin[i_data], lin[i_valor]
-            if ref in (None, "") or dt is None or valor in (None, ""):
-                continue
-            # a planilha junta varias entidades; os lancamentos do sistema sao FINAPOP
-            if i_ent is not None and lin[i_ent] and "finapop" not in sem_acento(str(lin[i_ent])):
-                continue
-            if isinstance(dt, datetime):
-                dt = dt.date()
-            if not isinstance(dt, date):
-                continue
-            try:
-                valor = abs(Decimal(str(valor))).quantize(Decimal("0.01"))
-            except InvalidOperation:
-                continue
-            if isinstance(ref, float) and ref.is_integer():
-                ref = int(ref)
-            anexo = lin[i_anexo] if i_anexo is not None and len(lin) > i_anexo else None
-            saida.append({
-                "ref": str(ref).strip(),
-                "data": dt,
-                "valor": valor,
-                "anexo": str(anexo).strip() if anexo else "",
-            })
-        return saida
-    raise ValueError(
-        'Nao encontrei as colunas "Date", "Real" e "Referencia" na planilha.'
-    )
-
-
-def _atribuir_referencias(itens: list[dict], refs: list[dict]) -> dict:
-    """item_id → linha da planilha (mesma data + mesmo valor).
-    Linhas repetidas (ex.: 3 pedagios de 12,80 no mesmo dia) sao distribuidas
-    em ordem."""
-    fila = {}
-    for r in refs:
-        fila.setdefault((r["data"], r["valor"]), []).append(r)
-    resultado = {}
-    for it in sorted(itens, key=lambda i: i["id"]):
-        cand = fila.get((it["data"], it["valor"]))
-        if cand:
-            resultado[it["id"]] = cand.pop(0)
-    return resultado
-
-
 # ─── Proposta de renomeacao ────────────────────────────────────────────────
 
-def montar_proposta(arquivos: list[str], itens: list[dict], refs: list[dict] | None = None) -> list[dict]:
+def montar_proposta(arquivos: list[str], itens: list[dict]) -> list[dict]:
     """Cruza arquivos com lancamentos e devolve a proposta de nomes.
 
     arquivos: nomes (ou caminhos) dos arquivos originais.
     itens:    [{id, data (emissao), data_pagamento, valor (Decimal), categoria,
-                fornecedor, eh_reembolso}]
-    refs:     saida de ler_referencias() ou None.
+                fornecedor, eh_reembolso, ref (int ou None)}]
 
     Retorna, na mesma ordem dos arquivos:
       {arquivo, item_id, novo_nome, ref, situacao, detalhe}
-    situacao: "ok" | "sem_referencia" | "nao_identificado"
+    situacao: "ok" | "sem_numero" | "nao_identificado"
     """
-    refs = refs or []
     itens = [dict(i, valor=Decimal(i["valor"]).quantize(Decimal("0.01"))) for i in itens]
-    ref_por_item = _atribuir_referencias(itens, refs)
 
     livres = {i["id"]: i for i in itens}
     escolhido: dict[int, dict | None] = {}
@@ -243,17 +171,13 @@ def montar_proposta(arquivos: list[str], itens: list[dict], refs: list[dict] | N
             })
             continue
 
-        linha = ref_por_item.get(item["id"])
-        if linha and linha["anexo"]:
-            # a planilha ja traz o nome do anexo: usa exatamente o que esta la
-            base = PurePath(linha["anexo"]).stem + ext
-        else:
-            base = nome_base(
-                item["data"],
-                descricao_padrao(item["categoria"], item.get("fornecedor") or ""),
-                item["valor"], ext,
-            )
-        novo = f"{linha['ref']} - {base}" if linha else base
+        ref = item.get("ref")
+        base = nome_base(
+            item["data"],
+            descricao_padrao(item["categoria"], item.get("fornecedor") or ""),
+            item["valor"], ext,
+        )
+        novo = f"{ref} - {base}" if ref else base
 
         # dois arquivos nao podem sair com o mesmo nome
         chave = novo.lower()
@@ -266,8 +190,8 @@ def montar_proposta(arquivos: list[str], itens: list[dict], refs: list[dict] | N
             "arquivo": arq,
             "item_id": item["id"],
             "novo_nome": novo,
-            "ref": linha["ref"] if linha else "",
-            "situacao": "ok" if linha else "sem_referencia",
+            "ref": ref or "",
+            "situacao": "ok" if ref else "sem_numero",
             "detalhe": (
                 f"{item['data'].strftime('%d/%m/%Y')} | R$ {formatar_valor(item['valor'])} | "
                 f"{item['categoria']}"
@@ -297,6 +221,43 @@ def itens_do_periodo(session, data_ini: date, data_fim: date) -> list[dict]:
             "categoria": i.categoria_despesa.nome if i.categoria_despesa else "",
             "fornecedor": (i.fornecedor_cliente or "").strip(),
             "eh_reembolso": i.reembolso_id is not None,
+            "ref": i.referencia_financiador,
         }
         for i in q
     ]
+
+
+def proximo_numero(session) -> int:
+    """Proximo numero de Referencia livre (nunca abaixo de REFERENCIA_INICIAL + 1)."""
+    from sqlalchemy import func as sqlfunc
+    from models import ItemDespesa
+
+    maior = session.query(sqlfunc.max(ItemDespesa.referencia_financiador)).scalar() or 0
+    return max(maior, REFERENCIA_INICIAL) + 1
+
+
+def atribuir_numeros(session, item_ids) -> dict:
+    """Da o proximo numero de Referencia a cada lancamento que ainda nao tem.
+
+    Ordem: data de emissao, depois ordem de lancamento. O numero fica gravado
+    no lancamento e nunca mais muda. Retorna {item_id: numero} dos numerados agora.
+    """
+    from models import ItemDespesa
+
+    ids = list(item_ids)
+    if not ids:
+        return {}
+    itens = (
+        session.query(ItemDespesa)
+        .filter(ItemDespesa.id.in_(ids), ItemDespesa.referencia_financiador.is_(None))
+        .all()
+    )
+    itens.sort(key=lambda i: (i.data_emissao or i.data, i.id))
+    numero = proximo_numero(session)
+    novos = {}
+    for it in itens:
+        it.referencia_financiador = numero
+        novos[it.id] = numero
+        numero += 1
+    session.commit()
+    return novos

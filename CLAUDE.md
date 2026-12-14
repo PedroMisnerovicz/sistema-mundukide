@@ -240,13 +240,15 @@ Renomeia os comprovantes das despesas no padrao exigido pelo financiador:
 (ex.: `562 - 2026.12.02 - combustivel 150,00.pdf`).
 
 - Entrada: comprovantes soltos ou a pasta do mes em .zip (um arquivo por despesa,
-  com data e valor no nome) + planilha de controle do financiador (opcional).
+  com data e valor no nome). PDF unico com varias paginas nao e separado.
 - Cruza cada arquivo com o lancamento de mesma **data de emissao + valor** pago no
   periodo (depois: mesmo valor e data mais proxima; depois: so a data, para
   lancamento avulso unico no dia).
-- O numero de **Referencia nao existe no sistema**: vem da planilha do financiador
-  (colunas `Date`, `Real`, `Referencia`, `Anexos`; so linhas da entidade FINAPOP).
-  Sem numero, o arquivo sai apenas com `AAAA.MM.DD - descricao valor.pdf`.
+- O numero de **Referencia** fica em `ItemDespesa.referencia_financiador`. Ate 575
+  a numeracao veio da planilha de controle do financiador (dez/2026, importacao
+  unica); o sistema continua sozinho a partir de **576** (`REFERENCIA_INICIAL`).
+  Despesa nova recebe o proximo numero quando o usuario clica em "Numerar", em
+  ordem de data de emissao. **Numero atribuido nunca muda nem e reaproveitado.**
 - A descricao sai da categoria (minuscula, sem acento), com ajustes em
   `DESCRICAO_POR_CATEGORIA`. Saida: .zip com os arquivos renomeados; os originais
   nunca sao alterados.

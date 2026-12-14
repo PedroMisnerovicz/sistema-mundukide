@@ -4,10 +4,11 @@ Modulo Anexos do Financiador
 Tela Streamlit que renomeia os comprovantes das despesas no padrao exigido
 pelo financiador ("{Referencia} - {AAAA.MM.DD} - {descricao} {valor}.pdf").
 
-O usuario envia os comprovantes (soltos ou a pasta do mes compactada em .zip)
-e, opcionalmente, a planilha de controle do financiador (de onde sai o numero
-de Referencia). O sistema cruza com os lancamentos, mostra a proposta e gera
-um .zip com os arquivos renomeados. Os originais nunca sao alterados.
+O usuario envia os comprovantes (soltos ou a pasta do mes compactada em .zip).
+O sistema cruza com os lancamentos, da o proximo numero de Referencia as
+despesas novas (576, 577, ... — gravado no lancamento, nunca muda), mostra a
+proposta e gera um .zip com os arquivos renomeados. Os originais nunca sao
+alterados.
 
 A logica fica em modulos/anexos_core.py.
 """
@@ -23,14 +24,15 @@ import streamlit as st
 from database import get_session
 from modulos.anexos_core import (
     EXTENSOES_ANEXO,
+    atribuir_numeros,
     itens_do_periodo,
-    ler_referencias,
     montar_proposta,
+    proximo_numero,
 )
 
 _ROTULO = {
-    "ok": "✅ Com referencia",
-    "sem_referencia": "🟡 Sem numero de referencia",
+    "ok": "✅ Numerado",
+    "sem_numero": "🟡 Aguardando numero",
     "nao_identificado": "⚪ Nao identificado",
 }
 
@@ -75,9 +77,10 @@ def render() -> None:
             "**data e o valor no nome** (ex.: `2026-12-02 - Alimentacao 33,50.pdf`).\n"
             "2. O sistema procura o lancamento com a mesma data de emissao e o mesmo valor "
             "e monta o nome padronizado a partir da categoria.\n"
-            "3. O **numero de Referencia** vem da planilha de controle do financiador "
-            "(colunas *Date*, *Real*, *Referencia*). Sem ela, o arquivo sai so com "
-            "`AAAA.MM.DD - descricao valor.pdf`.\n"
+            "3. O **numero de Referencia** e dado pelo proprio sistema, em sequencia. "
+            "Despesa nova recebe o proximo numero livre quando voce clica em "
+            "**Numerar**; depois disso o numero fica gravado no lancamento e nao muda mais, "
+            "mesmo que voce envie o arquivo de novo.\n"
             "4. Arquivos sem data/valor no nome (ex.: `COMPROVANTE FULANO.pdf` ou o PDF "
             "unico com todas as paginas do reembolso) ficam como *Nao identificado* — "
             "voce pode digitar o nome na tabela ou deixa-los de fora."
@@ -102,11 +105,6 @@ def render() -> None:
         accept_multiple_files=True,
         key="anexos_upload",
     )
-    planilha = st.file_uploader(
-        "Planilha de controle do financiador (opcional — traz o numero de Referencia)",
-        type=["xlsx", "xlsm"],
-        key="anexos_planilha",
-    )
 
     if not uploads:
         st.info("Envie os comprovantes para comecar.")
@@ -121,45 +119,46 @@ def render() -> None:
         st.warning("Nenhum PDF ou imagem encontrado nos arquivos enviados.")
         return
 
-    refs = None
-    if planilha is not None:
-        try:
-            refs = ler_referencias(planilha.getvalue())
-        except Exception as exc:
-            st.error(f"Nao consegui ler a planilha: {exc}")
-            return
-
     session = get_session()
     try:
         itens = itens_do_periodo(session, data_ini, data_fim)
+        proximo = proximo_numero(session)
     finally:
         session.close()
 
     nomes = list(arquivos.keys())
-    proposta = montar_proposta(nomes, itens, refs)
+    proposta = montar_proposta(nomes, itens)
 
     n_ok = sum(p["situacao"] == "ok" for p in proposta)
-    n_sem = sum(p["situacao"] == "sem_referencia" for p in proposta)
+    pendentes = [p["item_id"] for p in proposta if p["situacao"] == "sem_numero"]
     n_nao = sum(p["situacao"] == "nao_identificado" for p in proposta)
     usados = {p["item_id"] for p in proposta if p["item_id"]}
     faltando = [i for i in itens if i["id"] not in usados]
 
     m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Com referencia", n_ok)
-    m2.metric("Sem numero de referencia", n_sem)
+    m1.metric("Numerados", n_ok)
+    m2.metric("Aguardando numero", len(pendentes))
     m3.metric("Nao identificados", n_nao)
     m4.metric("Lancamentos sem comprovante", len(faltando))
 
-    if planilha is None:
+    if pendentes:
+        ultimo = proximo + len(pendentes) - 1
+        faixa = f"**{proximo}**" if ultimo == proximo else f"**{proximo} a {ultimo}**"
         st.warning(
-            "Sem a planilha do financiador os arquivos saem **sem o numero de "
-            "Referencia** na frente do nome."
+            f"{len(pendentes)} despesa(s) ainda nao tem numero de Referencia. "
+            f"Ao numerar, elas recebem {faixa}, em ordem de data de emissao. "
+            "O numero fica gravado no lancamento e **nao muda mais** — confira a "
+            "tabela abaixo antes de confirmar."
         )
-    elif n_sem:
-        st.warning(
-            f"{n_sem} despesa(s) ainda nao tem numero de Referencia na planilha. "
-            "Quando a planilha for atualizada, gere de novo para sair com o numero."
-        )
+        if st.button(
+            f"Numerar {len(pendentes)} despesa(s)", type="primary", key="anexos_numerar",
+        ):
+            session = get_session()
+            try:
+                atribuir_numeros(session, pendentes)
+            finally:
+                session.close()
+            st.rerun()
 
     st.subheader("Proposta de renomeacao")
     st.caption("Confira antes de baixar. A coluna **Novo nome** pode ser editada.")
@@ -178,7 +177,7 @@ def render() -> None:
         hide_index=True,
         use_container_width=True,
         disabled=["Arquivo original", "Situacao", "Lancamento"],
-        key=f"anexos_editor_{len(nomes)}_{data_ini}_{data_fim}_{planilha is not None}",
+        key=f"anexos_editor_{len(nomes)}_{data_ini}_{data_fim}_{len(pendentes)}",
     )
 
     if faltando:
@@ -196,6 +195,10 @@ def render() -> None:
                 hide_index=True,
                 use_container_width=True,
             )
+
+    if pendentes:
+        st.info("Numere as despesas acima para liberar o download dos arquivos renomeados.")
+        return
 
     selecionados = editado[editado["Incluir"] & (editado["Novo nome"].fillna("").str.strip() != "")]
     if selecionados.empty:

@@ -336,6 +336,11 @@ class ItemDespesa(Base):
         nullable=True,
         comment="Codigo da atividade do projeto (A.X.Y) exigido pelo financiador",
     )
+    referencia_financiador = Column(
+        Integer,
+        nullable=True,
+        comment="Numero sequencial do anexo na prestacao de contas ao financiador",
+    )
     valor_brl = Column(
         Numeric(14, 2),
         nullable=False,

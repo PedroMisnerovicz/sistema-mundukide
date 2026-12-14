@@ -189,6 +189,11 @@ def _apply_migrations():
                         "ALTER TABLE itens_despesa ADD COLUMN atividade_id INTEGER"
                     ))
 
+                if "referencia_financiador" not in cols_item:
+                    conn.execute(text(
+                        "ALTER TABLE itens_despesa ADD COLUMN referencia_financiador INTEGER"
+                    ))
+
                 # Backfill: data_pagamento = data para registros antigos
                 conn.execute(text(
                     "UPDATE itens_despesa SET data_pagamento = data "
