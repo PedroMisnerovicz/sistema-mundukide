@@ -25,8 +25,10 @@ from database import get_session
 from modulos.anexos_core import (
     EXTENSOES_ANEXO,
     atribuir_numeros,
+    descricao_padrao,
     itens_do_periodo,
     montar_proposta,
+    nome_base,
     proximo_numero,
 )
 
@@ -34,6 +36,7 @@ _ROTULO = {
     "ok": "✅ Numerado",
     "sem_numero": "🟡 Aguardando numero",
     "nao_identificado": "⚪ Nao identificado",
+    "ignorado": "🚫 Ignorado (Uber/taxi)",
 }
 
 
@@ -63,6 +66,91 @@ def _coletar_arquivos(uploads) -> dict[str, bytes]:
     return arquivos
 
 
+def gerar_xlsx_controle(itens: list[dict], cambio) -> bytes:
+    """Planilha de controle das despesas do periodo, no formato da planilha do
+    financiador: data, categoria, descricao, valor em R$ e EUR, numero de
+    Referencia e nome do anexo."""
+    from modulos.dashboard import MAPA_CATEGORIAS_FINANCIADOR, _normalizar_nome_categoria
+
+    cambio_f = float(cambio) if cambio else 0.0
+    # numeradas primeiro (em ordem de Referencia); as sem numero vao para o fim
+    ordenados = sorted(
+        itens, key=lambda i: (i["ref"] is None, i["ref"] or 0, i["data"], i["id"]),
+    )
+    linhas = []
+    for i in ordenados:
+        chave = _normalizar_nome_categoria(i["categoria"])
+        base = i["categoria"]
+        if i["fornecedor"] and chave == "salarios":
+            base = f"{base} - {i['fornecedor']}"
+        descricao = f"{base} // {i['atividade']}" if i["atividade"] else base
+        valor = -float(i["valor"])
+        anexo = ""
+        if i["ref"]:
+            anexo = f"{i['ref']} - " + nome_base(
+                i["data"], descricao_padrao(i["categoria"], i["fornecedor"]), i["valor"],
+            )
+        linhas.append({
+            "Date": i["data"],
+            "Entidade": "FINAPOP @finapop",
+            "ActivityFundDetails": "M349BN1-BR",
+            "EMCategory": MAPA_CATEGORIAS_FINANCIADOR.get(chave, i["categoria"]),
+            "Description": descricao,
+            "Real": round(valor, 2),
+            "Euro": round(valor / cambio_f, 2) if cambio_f else None,
+            "Referencia": i["ref"],
+            "Novo anexo": anexo,
+        })
+
+    df = pd.DataFrame(linhas, columns=[
+        "Date", "Entidade", "ActivityFundDetails", "EMCategory", "Description",
+        "Real", "Euro", "Referencia", "Novo anexo",
+    ])
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl", date_format="DD/MM/YYYY") as writer:
+        df.to_excel(writer, index=False, sheet_name="detalhado")
+        ws = writer.sheets["detalhado"]
+        for col, largura in zip("ABCDEFGHI", (12, 18, 20, 30, 45, 13, 12, 11, 50)):
+            ws.column_dimensions[col].width = largura
+        for celula in ws["F"][1:] + ws["G"][1:]:
+            celula.number_format = "#,##0.00"
+    return buffer.getvalue()
+
+
+def _secao_excel(data_ini, data_fim) -> None:
+    from modulos.dashboard import _cambio_medio
+
+    session = get_session()
+    try:
+        itens = itens_do_periodo(session, data_ini, data_fim)
+        cambio = _cambio_medio(session)
+    finally:
+        session.close()
+
+    st.subheader("Planilha de controle (Excel)")
+    if not itens:
+        st.caption("Nenhuma despesa paga neste periodo.")
+        return
+    sem_numero = sum(1 for i in itens if i["ref"] is None)
+    texto = (
+        f"{len(itens)} despesa(s) pagas no periodo, com data, categoria, descricao, "
+        "valor em R$ e EUR, numero de Referencia e nome do anexo."
+    )
+    if sem_numero:
+        texto += (
+            f" **{sem_numero} ainda sem numero** — saem com a Referencia em branco "
+            "ate voce enviar o comprovante e numerar."
+        )
+    st.caption(texto)
+    st.download_button(
+        "⬇️ Baixar Excel das despesas com Referencia",
+        data=gerar_xlsx_controle(itens, cambio),
+        file_name=f"controle_anexos_{data_ini.strftime('%Y%m%d')}_{data_fim.strftime('%Y%m%d')}.xlsx",
+        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        key="anexos_xlsx",
+    )
+
+
 def render() -> None:
     st.title("📎 Anexos do Financiador")
     st.caption(
@@ -83,7 +171,8 @@ def render() -> None:
             "mesmo que voce envie o arquivo de novo.\n"
             "4. Arquivos sem data/valor no nome (ex.: `COMPROVANTE FULANO.pdf` ou o PDF "
             "unico com todas as paginas do reembolso) ficam como *Nao identificado* — "
-            "voce pode digitar o nome na tabela ou deixa-los de fora."
+            "voce pode digitar o nome na tabela ou deixa-los de fora.\n"
+            "5. Comprovantes de **Uber e taxi sao sempre ignorados**: o financiador nao aceita."
         )
 
     hoje = date.today()
@@ -99,6 +188,9 @@ def render() -> None:
         st.error("A data inicial nao pode ser depois da data final.")
         return
 
+    _secao_excel(data_ini, data_fim)
+
+    st.subheader("Renomear comprovantes")
     uploads = st.file_uploader(
         "Comprovantes (PDF/imagem) — ou a pasta do mes compactada em .zip",
         type=["pdf", "jpg", "jpeg", "png", "zip"],
@@ -132,6 +224,7 @@ def render() -> None:
     n_ok = sum(p["situacao"] == "ok" for p in proposta)
     pendentes = [p["item_id"] for p in proposta if p["situacao"] == "sem_numero"]
     n_nao = sum(p["situacao"] == "nao_identificado" for p in proposta)
+    n_ign = sum(p["situacao"] == "ignorado" for p in proposta)
     usados = {p["item_id"] for p in proposta if p["item_id"]}
     faltando = [i for i in itens if i["id"] not in usados]
 
@@ -140,6 +233,12 @@ def render() -> None:
     m2.metric("Aguardando numero", len(pendentes))
     m3.metric("Nao identificados", n_nao)
     m4.metric("Lancamentos sem comprovante", len(faltando))
+
+    if n_ign:
+        st.info(
+            f"{n_ign} comprovante(s) de Uber/taxi ignorado(s): esse tipo de despesa "
+            "nao e aceito pelo financiador."
+        )
 
     if pendentes:
         ultimo = proximo + len(pendentes) - 1
@@ -164,7 +263,7 @@ def render() -> None:
     st.caption("Confira antes de baixar. A coluna **Novo nome** pode ser editada.")
     df = pd.DataFrame([
         {
-            "Incluir": p["situacao"] != "nao_identificado",
+            "Incluir": p["situacao"] in ("ok", "sem_numero"),
             "Arquivo original": p["arquivo"],
             "Novo nome": p["novo_nome"],
             "Situacao": _ROTULO[p["situacao"]],

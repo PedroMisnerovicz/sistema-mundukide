@@ -249,6 +249,11 @@ Renomeia os comprovantes das despesas no padrao exigido pelo financiador:
   unica); o sistema continua sozinho a partir de **576** (`REFERENCIA_INICIAL`).
   Despesa nova recebe o proximo numero quando o usuario clica em "Numerar", em
   ordem de data de emissao. **Numero atribuido nunca muda nem e reaproveitado.**
+- **Uber e taxi nao sao aceitos pelo financiador**: comprovante com "uber"/"taxi"
+  no nome do arquivo ou da pasta e sempre ignorado (`nao_aceito_pelo_financiador()`).
+- **Excel de controle** (`gerar_xlsx_controle()`): despesas pagas no periodo no
+  formato da planilha do financiador — Date, Entidade, ActivityFundDetails,
+  EMCategory, Description, Real, Euro (cambio medio), Referencia, Novo anexo.
 - A descricao sai da categoria (minuscula, sem acento), com ajustes em
   `DESCRICAO_POR_CATEGORIA`. Saida: .zip com os arquivos renomeados; os originais
   nunca sao alterados.

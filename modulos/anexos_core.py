@@ -42,6 +42,15 @@ DESCRICAO_POR_CATEGORIA = {
     "encargos sociais": "encargos",
 }
 
+# Uber, taxi e similares NAO sao aceitos pelo financiador: o comprovante e
+# sempre ignorado (procura no nome do arquivo e no nome da pasta).
+_RE_NAO_ACEITO = re.compile(r"(?<![a-z])(ubers?|taxis?|99\s?pop|99\s?taxi|cabify)(?![a-z])")
+
+
+def nao_aceito_pelo_financiador(nome_arquivo: str) -> bool:
+    return bool(_RE_NAO_ACEITO.search(sem_acento(nome_arquivo)))
+
+
 _RE_DATA = re.compile(r"(20\d{2})[.\-_/ ](\d{1,2})[.\-_/ ](\d{1,2})")
 _RE_NUM_DECIMAL = re.compile(r"(?<![\d.,])(\d{1,3}(?:\.\d{3})+|\d+),(\d{2})(?!\d)")
 _RE_NUM_INTEIRO = re.compile(r"(?<![\d.,])(\d+)(?![\d.,])")
@@ -114,13 +123,18 @@ def montar_proposta(arquivos: list[str], itens: list[dict]) -> list[dict]:
 
     Retorna, na mesma ordem dos arquivos:
       {arquivo, item_id, novo_nome, ref, situacao, detalhe}
-    situacao: "ok" | "sem_numero" | "nao_identificado"
+    situacao: "ok" | "sem_numero" | "nao_identificado" | "ignorado"
     """
     itens = [dict(i, valor=Decimal(i["valor"]).quantize(Decimal("0.01"))) for i in itens]
 
     livres = {i["id"]: i for i in itens}
     escolhido: dict[int, dict | None] = {}
-    lidos = [extrair_data_valor(a) for a in arquivos]
+    ignorados = {idx for idx, a in enumerate(arquivos) if nao_aceito_pelo_financiador(a)}
+    # arquivo ignorado nao disputa lancamento com os demais
+    lidos = [
+        (None, None) if idx in ignorados else extrair_data_valor(a)
+        for idx, a in enumerate(arquivos)
+    ]
 
     def _pegar(idx, candidatos, chave_ordem=None):
         if not candidatos:
@@ -163,6 +177,13 @@ def montar_proposta(arquivos: list[str], itens: list[dict]) -> list[dict]:
     for idx, arq in enumerate(arquivos):
         item = escolhido.get(idx)
         ext = PurePath(arq).suffix.lower() or ".pdf"
+        if idx in ignorados:
+            proposta.append({
+                "arquivo": arq, "item_id": None, "novo_nome": "", "ref": "",
+                "situacao": "ignorado",
+                "detalhe": "Uber/taxi nao e aceito pelo financiador",
+            })
+            continue
         if item is None:
             proposta.append({
                 "arquivo": arq, "item_id": None, "novo_nome": "", "ref": "",
@@ -222,6 +243,7 @@ def itens_do_periodo(session, data_ini: date, data_fim: date) -> list[dict]:
             "fornecedor": (i.fornecedor_cliente or "").strip(),
             "eh_reembolso": i.reembolso_id is not None,
             "ref": i.referencia_financiador,
+            "atividade": i.atividade.codigo if i.atividade else "",
         }
         for i in q
     ]
