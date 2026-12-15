@@ -134,8 +134,15 @@ def render() -> None:
             barra.progress(i / len(validos), text=f"Carimbando: {d['nome']}")
             try:
                 saida      = _aplicar_carimbo(d["bytes"])
+                # Mesmo nome do original (sem "_carimbado"); so numera se
+                # dois arquivos enviados tiverem o mesmo nome.
                 stem       = Path(d["nome"]).stem
-                nome_saida = f"{stem}_carimbado.pdf"
+                nome_saida = f"{stem}.pdf"
+                usados     = {r[0].lower() for r in resultados}
+                n = 2
+                while nome_saida.lower() in usados:
+                    nome_saida = f"{stem} ({n}).pdf"
+                    n += 1
                 resultados.append((nome_saida, saida, d["paginas"]))
             except Exception as exc:
                 erros_proc.append((d["nome"], str(exc)))

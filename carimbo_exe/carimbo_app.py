@@ -4,8 +4,8 @@ Carimbo Mundukide — programa avulso (sem o sistema financeiro)
 Janela simples para aplicar o carimbo AVCD/Mundukide em PDFs, usando a
 mesma logica da tela "Carimbo de Documentos" (modulos/carimbo_core.py).
 
-O PDF original nunca e alterado: o resultado e salvo na mesma pasta,
-com o final "_carimbado.pdf".
+O PDF original nunca e alterado: o resultado e salvo com o MESMO nome,
+dentro da subpasta "Carimbados" criada ao lado do original.
 
 Gerar o .exe: ver carimbo_exe/gerar_exe.bat
 
@@ -23,15 +23,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from modulos.carimbo_core import _aplicar_carimbo  # noqa: E402
 
 _TITULO = "Carimbo Mundukide — AVCD"
-_SUFIXO = "_carimbado"
+_PASTA_SAIDA = "Carimbados"
 
 
 def _caminho_saida(origem: Path) -> Path:
-    """Nome do arquivo carimbado, sem nunca sobrescrever um existente."""
-    destino = origem.with_name(f"{origem.stem}{_SUFIXO}.pdf")
+    """Mesmo nome do original, na subpasta "Carimbados".
+
+    Nunca sobrescreve: nem o original (por isso a subpasta) nem um
+    carimbado ja existente (numera).
+    """
+    pasta = origem.parent / _PASTA_SAIDA
+    pasta.mkdir(exist_ok=True)
+    destino = pasta / f"{origem.stem}.pdf"
     n = 2
     while destino.exists():
-        destino = origem.with_name(f"{origem.stem}{_SUFIXO} ({n}).pdf")
+        destino = pasta / f"{origem.stem} ({n}).pdf"
         n += 1
     return destino
 
@@ -79,8 +85,8 @@ def _rodar_janela(iniciais: list[Path]) -> None:
         corpo,
         text=("Aplica o carimbo AVCD / Mundukide (PRO-2025K2/0002) em todas as "
               "paginas dos PDFs escolhidos.\nO original nao e alterado: o "
-              "arquivo carimbado e salvo na mesma pasta, com o final "
-              "\"_carimbado\"."),
+              "arquivo carimbado sai com o mesmo nome, na subpasta "
+              "\"Carimbados\"."),
         justify="left", wraplength=600,
     ).pack(anchor="w", pady=(4, 10))
 
@@ -160,8 +166,8 @@ def _rodar_janela(iniciais: list[Path]) -> None:
         else:
             messagebox.showinfo(
                 _TITULO,
-                f"{ok} arquivo(s) carimbado(s).\n\nSalvos na mesma pasta dos "
-                "originais, com o final \"_carimbado\".")
+                f"{ok} arquivo(s) carimbado(s).\n\nSalvos com o mesmo nome, na "
+                "subpasta \"Carimbados\" ao lado dos originais.")
 
     def abrir_pasta():
         if ultima_pasta:
