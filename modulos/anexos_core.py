@@ -26,9 +26,11 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from pathlib import PurePath
 
-# Ultimo numero usado na planilha de controle do financiador (10/12/2026).
-# O sistema continua a numeracao a partir do seguinte (576).
-REFERENCIA_INICIAL = 575
+# Ultimo numero usado na planilha de controle do financiador: 603 (conferido em
+# 16/12/2026). O sistema continua a numeracao a partir do seguinte (604).
+# Atencao: os numeros 576 a 593 gravados em 14/12/2026 ficam como estao (decisao
+# do Pedro), mesmo divergindo da planilha, que numerou essas despesas de 588 a 603.
+REFERENCIA_INICIAL = 603
 
 EXTENSOES_ANEXO = {".pdf", ".jpg", ".jpeg", ".png"}
 

@@ -249,11 +249,12 @@ Renomeia os comprovantes das despesas no padrao exigido pelo financiador:
 - Cruza cada arquivo com o lancamento de mesma **data de emissao + valor** pago no
   periodo (depois: mesmo valor e data mais proxima; depois: so a data, para
   lancamento avulso unico no dia).
-- O numero de **Referencia** fica em `ItemDespesa.referencia_financiador`. Ate 575
-  a numeracao veio da planilha de controle do financiador (dez/2026, importacao
-  unica); o sistema continua sozinho a partir de **576** (`REFERENCIA_INICIAL`).
-  Despesa nova recebe o proximo numero quando o usuario clica em "Numerar", em
-  ordem de data de emissao. **Numero atribuido nunca muda nem e reaproveitado.**
+- O numero de **Referencia** fica em `ItemDespesa.referencia_financiador`. A planilha
+  de controle do financiador vai ate 603; o sistema continua sozinho a partir de
+  **604** (`REFERENCIA_INICIAL = 603`). Os numeros 576 a 593 gravados em 14/12/2026
+  ficam como estao, mesmo divergindo da planilha (decisao do usuario). Despesa nova
+  recebe o proximo numero quando o usuario clica em "Numerar", em ordem de data de
+  emissao. **Numero atribuido nunca muda nem e reaproveitado.**
 - **Uber e taxi nao sao aceitos pelo financiador**: comprovante com "uber"/"taxi"
   no nome do arquivo ou da pasta e sempre ignorado (`nao_aceito_pelo_financiador()`).
 - **Excel de controle** (`gerar_xlsx_controle()`): despesas pagas no periodo no
