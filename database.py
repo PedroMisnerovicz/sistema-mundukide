@@ -222,6 +222,8 @@ _ATIVIDADES_PROJETO_349 = [
     ("A.3.1", "R3", "Articulacao da luta pela reforma agraria do Setor de Producao, Cooperacao e Meio Ambiente em nivel estadual e nacional (11F e 11M)."),
     ("A.3.2", "R3", "Participacao de representantes estaduais nos foruns nacionais de formacao e coordenacao do setor de genero (16F)."),
     ("A.3.3", "R3", "Acompanhamento de processos de denuncia de violacoes de DDHH e da Natureza nos assentamentos do MST."),
+    # A.3.4 criada em 17/12/2026 a pedido do usuario (descricao oficial a confirmar).
+    ("A.3.4", "R3", "Assessoria juridica."),
 ]
 
 
