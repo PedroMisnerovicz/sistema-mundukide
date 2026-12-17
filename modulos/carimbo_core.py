@@ -10,7 +10,9 @@ Carimbo:
   Linha 2 — PRO-2025K2/0002
   Linha 3 — BRASIL
 
-Tamanho: ~8,8 cm x 2,6 cm | Posicao: centro da pagina (com leve jitter)
+Tamanho: ~8,8 cm x 2,6 cm numa pagina A4 | Posicao: centro da pagina (com leve jitter)
+Em paginas maiores que A4 (PDF escaneado em alta resolucao) o carimbo cresce
+na mesma proporcao, para ocupar sempre a mesma fracao da folha.
 Biblioteca: PyMuPDF (fitz)
 """
 
@@ -66,6 +68,10 @@ _BLEED_TEXTO_OP    = 0.28             # opacidade da sombra do texto
 _RESPINGOS_MIN     = 4
 _RESPINGOS_MAX     = 12
 
+# Escala do carimbo conforme o tamanho da pagina
+_A4_LADO_MENOR     = 595.276          # lado menor de uma folha A4, em pontos
+_ESCALA_TOLERANCIA = 1.15             # ate 15% maior que A4 (Carta, Oficio) mantem o tamanho padrao
+
 # Texto principal — bem marcado, com leve variacao por linha
 _TEXTO_OP_MIN      = 0.88
 _TEXTO_OP_MAX      = 1.00
@@ -73,7 +79,24 @@ _TEXTO_OP_MAX      = 1.00
 
 # ─── Helpers de aparencia manual ────────────────────────────────────────────
 
-def _draw_borda_irregular(page, rect, cor, morph):
+def _escala_pagina(page) -> float:
+    """Fator de aumento do carimbo para a pagina.
+
+    O carimbo foi desenhado para uma folha A4 (fator 1,0). PDFs escaneados em
+    alta resolucao costumam ter a pagina muito maior que A4 em pontos, e o
+    carimbo de tamanho fixo ficava minusculo. Aqui ele cresce na proporcao do
+    lado menor da pagina. Paginas A4 ou menores (e as pouco maiores, como
+    Carta) continuam com o tamanho padrao.
+    """
+    lado_menor = min(page.rect.width, page.rect.height)
+    fator = lado_menor / _A4_LADO_MENOR
+    s = fator if fator > _ESCALA_TOLERANCIA else 1.0
+    # Pagina estreita (cupom): encolhe para o carimbo caber inteiro na folha
+    cabe = min(0.9 * page.rect.width / _LARG, 0.9 * page.rect.height / _ALT)
+    return min(s, cabe)
+
+
+def _draw_borda_irregular(page, rect, cor, morph, s=1.0):
     """Desenha o retangulo da borda como dezenas de segmentos curtos com
     falhas, variando largura e opacidade — simula a tinta da borracha que
     nao toca o papel uniformemente. Tambem aplica sombra de sangramento
@@ -91,7 +114,7 @@ def _draw_borda_irregular(page, rect, cor, morph):
             fitz.Point(xs, ys),
             fitz.Point(xe, ye),
             color=cor,
-            width=_BLEED_BORDA_W,
+            width=_BLEED_BORDA_W * s,
             stroke_opacity=_BLEED_BORDA_OP,
             morph=morph,
         )
@@ -99,7 +122,7 @@ def _draw_borda_irregular(page, rect, cor, morph):
     # Segundo passe: a borda em si, segmentada e irregular
     for (xs, ys), (xe, ye) in lados:
         comprimento = ((xe - xs) ** 2 + (ye - ys) ** 2) ** 0.5
-        n_segs = max(8, int(comprimento / _BORDA_SEG_PT))
+        n_segs = max(8, int(comprimento / (_BORDA_SEG_PT * s)))
 
         for i in range(n_segs):
             # Falha de tinta: nao desenha esse segmento
@@ -125,17 +148,18 @@ def _draw_borda_irregular(page, rect, cor, morph):
                 fitz.Point(x1, y1),
                 fitz.Point(x2, y2),
                 color=cor,
-                width=w,
+                width=w * s,
                 stroke_opacity=op,
                 morph=morph,
             )
 
 
-def _draw_respingos(page, rect, cor, morph):
+def _draw_respingos(page, rect, cor, morph, s=1.0):
     """Adiciona pequenos respingos/manchas de tinta dentro e ao redor do
     carimbo — simula vazamento da borracha."""
     n = random.randint(_RESPINGOS_MIN, _RESPINGOS_MAX)
-    margem_externa = 5.0
+    margem_externa = 5.0 * s
+    faixa = 6 * s
 
     for _ in range(n):
         # Respingos predominantemente fora ou perto da borda
@@ -144,22 +168,22 @@ def _draw_respingos(page, rect, cor, morph):
             lado = random.choice(["top", "bottom", "left", "right"])
             if lado == "top":
                 x = random.uniform(rect.x0 - margem_externa, rect.x1 + margem_externa)
-                y = random.uniform(rect.y0 - margem_externa, rect.y0 + 6)
+                y = random.uniform(rect.y0 - margem_externa, rect.y0 + faixa)
             elif lado == "bottom":
                 x = random.uniform(rect.x0 - margem_externa, rect.x1 + margem_externa)
-                y = random.uniform(rect.y1 - 6, rect.y1 + margem_externa)
+                y = random.uniform(rect.y1 - faixa, rect.y1 + margem_externa)
             elif lado == "left":
-                x = random.uniform(rect.x0 - margem_externa, rect.x0 + 6)
+                x = random.uniform(rect.x0 - margem_externa, rect.x0 + faixa)
                 y = random.uniform(rect.y0 - margem_externa, rect.y1 + margem_externa)
             else:
-                x = random.uniform(rect.x1 - 6, rect.x1 + margem_externa)
+                x = random.uniform(rect.x1 - faixa, rect.x1 + margem_externa)
                 y = random.uniform(rect.y0 - margem_externa, rect.y1 + margem_externa)
         else:
             # Disperso pelo carimbo
             x = random.uniform(rect.x0 - margem_externa, rect.x1 + margem_externa)
             y = random.uniform(rect.y0 - margem_externa, rect.y1 + margem_externa)
 
-        raio = random.uniform(0.25, 1.1)
+        raio = random.uniform(0.25, 1.1) * s
         op = random.uniform(0.30, 0.75)
 
         page.draw_circle(
@@ -184,15 +208,20 @@ def _carimbar_pagina(page: fitz.Page) -> None:
     pw = page.rect.width
     ph = page.rect.height
 
+    # Fator de aumento: 1,0 em A4; maior em paginas grandes (scan em alta resolucao)
+    s = _escala_pagina(page)
+    larg = _LARG * s
+    alt = _ALT * s
+
     # Variacao de posicao por pagina (~3 mm por eixo) para parecer carimbo manual
-    jx = random.uniform(-_JITTER_CENTRO, _JITTER_CENTRO)
-    jy = random.uniform(-_JITTER_CENTRO, _JITTER_CENTRO)
+    jx = random.uniform(-_JITTER_CENTRO, _JITTER_CENTRO) * s
+    jy = random.uniform(-_JITTER_CENTRO, _JITTER_CENTRO) * s
 
     # Posicao base: centralizado na pagina
-    x0 = (pw - _LARG) / 2 + jx
-    y0 = (ph - _ALT) / 2 + jy
-    x1 = x0 + _LARG
-    y1 = y0 + _ALT
+    x0 = (pw - larg) / 2 + jx
+    y0 = (ph - alt) / 2 + jy
+    x1 = x0 + larg
+    y1 = y0 + alt
 
     caixa = fitz.Rect(x0, y0, x1, y1)
 
@@ -202,22 +231,23 @@ def _carimbar_pagina(page: fitz.Page) -> None:
     morph = (centro, fitz.Matrix(1, 1).prerotate(angulo))
 
     # Borda irregular com falhas de tinta
-    _draw_borda_irregular(page, caixa, _COR_TINTA, morph)
+    _draw_borda_irregular(page, caixa, _COR_TINTA, morph, s)
 
     # Pequenos respingos de tinta ao redor
-    _draw_respingos(page, caixa, _COR_TINTA, morph)
+    _draw_respingos(page, caixa, _COR_TINTA, morph, s)
 
     # Centraliza verticalmente o grupo das 3 linhas dentro da caixa
-    conteudo_h = _H_L1 + _GAP + _H_L2 + _GAP + _H_L3
-    pad_v = (_ALT - conteudo_h) / 2
+    h1, h2, h3, gap = _H_L1 * s, _H_L2 * s, _H_L3 * s, _GAP * s
+    conteudo_h = h1 + gap + h2 + gap + h3
+    pad_v = (alt - conteudo_h) / 2
 
-    tx0 = x0 + _PAD_H
-    tx1 = x1 - _PAD_H
+    tx0 = x0 + _PAD_H * s
+    tx1 = x1 - _PAD_H * s
     sy  = y0 + pad_v
 
-    r1 = fitz.Rect(tx0, sy, tx1, sy + _H_L1);  sy += _H_L1 + _GAP
-    r2 = fitz.Rect(tx0, sy, tx1, sy + _H_L2);  sy += _H_L2 + _GAP
-    r3 = fitz.Rect(tx0, sy, tx1, sy + _H_L3)
+    r1 = fitz.Rect(tx0, sy, tx1, sy + h1);  sy += h1 + gap
+    r2 = fitz.Rect(tx0, sy, tx1, sy + h2);  sy += h2 + gap
+    r3 = fitz.Rect(tx0, sy, tx1, sy + h3)
 
     # Cada linha de texto ganha uma opacidade levemente diferente —
     # algumas letras "saem" mais claras, como num carimbo de borracha.
@@ -229,8 +259,8 @@ def _carimbar_pagina(page: fitz.Page) -> None:
     # offset e opacidade baixa (simula tinta absorvida pelo papel ao redor
     # das letras). Em seguida, o texto principal por cima.
     def _texto_com_sangramento(rect_, texto, fontsize, op):
-        offsets = [(_BLEED_TEXTO_OFFSET, 0), (0, _BLEED_TEXTO_OFFSET),
-                   (-_BLEED_TEXTO_OFFSET * 0.5, _BLEED_TEXTO_OFFSET * 0.5)]
+        off = _BLEED_TEXTO_OFFSET * s
+        offsets = [(off, 0), (0, off), (-off * 0.5, off * 0.5)]
         for dx, dy in offsets:
             sombra = fitz.Rect(
                 rect_.x0 + dx, rect_.y0 + dy,
@@ -248,9 +278,9 @@ def _carimbar_pagina(page: fitz.Page) -> None:
             fill_opacity=op,
         )
 
-    _texto_com_sangramento(r1, _LINHA1, _FS1, op1)
-    _texto_com_sangramento(r2, _LINHA2, _FS2, op2)
-    _texto_com_sangramento(r3, _LINHA3, _FS2, op3)
+    _texto_com_sangramento(r1, _LINHA1, _FS1 * s, op1)
+    _texto_com_sangramento(r2, _LINHA2, _FS2 * s, op2)
+    _texto_com_sangramento(r3, _LINHA3, _FS2 * s, op3)
 
 
 def _aplicar_carimbo(pdf_bytes: bytes) -> bytes:
